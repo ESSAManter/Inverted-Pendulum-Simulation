@@ -15,39 +15,6 @@ def saturation(A,max,min):
     else:
         A=A
     return A    
-
-# Alternative optimized version using cumulative sum for even better performance
-class MovingAverageFilterOptimized:
-    def __init__(self, N):
-        """
-        Optimized version using cumulative sum for constant-time updates.
-        """
-        self.N = N
-        self.buffer = np.zeros((N, 4))
-        self.cumulative_sum = np.zeros(4)
-        self.index = 0
-        self.count = 0
-        
-    def update(self, state_vector):
-        """
-        Update filter with new sample using cumulative sum approach.
-        """
-        # Subtract the value that will be overwritten (if buffer is full)
-        if self.count >= self.N:
-            self.cumulative_sum -= self.buffer[self.index]
-        
-        # Add the new value to cumulative sum
-        self.cumulative_sum += state_vector
-        
-        # Store the new sample
-        self.buffer[self.index] = state_vector
-        self.index = (self.index + 1) % self.N
-        self.count += 1
-        
-        # Calculate average
-        valid_samples = min(self.count, self.N)
-        return self.cumulative_sum / valid_samples
-
 class InvertedPendulumSimulation:
     def __init__(self, width=1000, height=800):
         """Initialize the simulation"""
@@ -87,7 +54,7 @@ class InvertedPendulumSimulation:
         self.reset_simulation()
         
         # Simulation controls
-        self.dt = 0.0167#0.001 #0.00833 #0.0167  # ~60 FPS
+        self.dt = 0.0167 #0.001 #0.00833 #0.0167  # ~60 FPS
         self.simulation_speed = 1.0  # 1.0 = real-time, 2.0 = 2x speed
         self.paused = False #True #True #
         self.show_debug = True
@@ -96,14 +63,6 @@ class InvertedPendulumSimulation:
         self.frame_count = 0
         self.simulation_time = 0.0
 
-        #pid controller 
-        self.pendulumController=PIDController(1,0.9,0.7,0.02,self.dt,(-10,10),(-10,10))
-
-        self.filter =MovingAverageFilterOptimized(4)
-
-        #plots 
-        #self.cartXplot=RealTimePlotter(10000, "cart x pos")
-        
     
     def reset_simulation(self):
         """Reset simulation to initial state"""
@@ -112,11 +71,11 @@ class InvertedPendulumSimulation:
         self.cart_x_dot = 0.0       # velocity (m/s)
         
         # Pendulum state
-        self.pendulum_theta = np.deg2rad(180) # slightly off upright (radians)
+        self.pendulum_theta =np.pi-.3 # slightly off upright (radians)   np.pi - 0.1
         self.pendulum_theta_dot = 0.0      # angular velocity (rad/s)
         
         # Applied force
-        self.applied_force = 5.0
+        self.applied_force = 0.0
     
     def initialize_pygame(self):
         """Initialize Pygame components"""
@@ -125,6 +84,22 @@ class InvertedPendulumSimulation:
         pygame.display.set_caption("Inverted Pendulum Simulation with Damping")
         self.clock = pygame.time.Clock()
         self.font = pygame.font.SysFont(None, 24)
+
+
+    def derivatives(self, state, force):
+        """Compute time derivatives of the state"""
+        x, x_dot, theta, theta_dot = state
+        x_ddot, theta_ddot = get_pendulum_accelerations(state, force, self.physics_params)
+        return np.array([x_dot, x_ddot, theta_dot, theta_ddot])
+
+    def rk4_step(self, state, force, dt):
+        """Runge-Kutta 4th order integration"""
+        k1 = self.derivatives(state, force)
+        k2 = self.derivatives(state + 0.5 * dt * k1, force)
+        k3 = self.derivatives(state + 0.5 * dt * k2, force)
+        k4 = self.derivatives(state + dt * k3, force)
+        return state + (dt / 6.0) * (k1 + 2*k2 + 2*k3 + k4)
+            
     
     def handle_input(self):
         """Handle user input"""
@@ -143,7 +118,7 @@ class InvertedPendulumSimulation:
             self.show_debug = not self.show_debug
         
         # Apply forces
-        self.applied_force = 0.0
+        #self.applied_force = 0.0
         if keys[pygame.K_LEFT]:
             self.applied_force = -50.0
         if keys[pygame.K_RIGHT]:
@@ -164,93 +139,85 @@ class InvertedPendulumSimulation:
             self.physics_params['b_pend'] = min(2.0, self.physics_params['b_pend'] + 0.1)
         if keys[pygame.K_o]:  # decrease pendulum damping
             self.physics_params['b_pend'] = max(0.0, self.physics_params['b_pend'] - 0.1)
-    
+
     def update_physics(self):
-        """Update physics simulation"""
+        """Update physics simulation using RK4 integration and LQR control"""
         if self.paused:
             return        
-        
-        # Current state
-        angle_for_controller = self.pendulum_theta - np.pi
-        angle_for_controller = ((angle_for_controller + np.pi) % (2 * np.pi)) - np.pi
-        state = [self.cart_x, self.cart_x_dot, angle_for_controller , self.pendulum_theta_dot]
-        stateArr= np.array(state)
-        #K=np.array([0.0000,	-2.0001	,14.7401	,0.2601])
-        K=np.array([0.0000,	-2.0001	,5.7401	,0.2601])
-        #K=np.array([-0.2449,-2.7900,24.3099,5.7900])
-        #K=np.array([-2.5996	,-6.6330	,47.6646	,13.6330])
-        #K=np.array([-0.0308	,-2.1682	,18.0958	,3.1682])
-        #K=np.array([-0.0002	,-2.0051	,15.0652	,1.0051])
-        #Klqr=np.array([-1.0000	,-5.2288	,45.7400	,12.9076])
-        #Klqr=np.array([-0.1000,	-3.1549	,38.1586	,10.5086])
-        # Get accelerations
-        try:
-            # if not (self.cart_x <= -(self.track_length_meters/2) or self.cart_x >= (self.track_length_meters/2)) : 
-            #     self.applied_force = self.pendulumController.update(180,np.rad2deg(self.pendulum_theta)-180)
-            # else :
-            #      self.applied_force= 0
-            #self.pendulumController.update(self.track_length_meters/2,np.rad2deg(self.pendulum_theta)-180)
-            #stateArr=self.filter.update(stateArr)
-            self.applied_force = np.dot(stateArr,K)
-            #self.applied_force = saturation(self.applied_force,10,-10)
-            print(f"pendulum thete ={self.pendulum_theta}")
-            accelerations = get_pendulum_accelerations(state, self.applied_force, self.physics_params)
-            cart_x_ddot, pendulum_theta_ddot = accelerations
-        except Exception as e:
-            print(f"Physics error: {e}")
-            cart_x_ddot, pendulum_theta_ddot = 0.0, 0.0
-        
-        # Apply simulation speed
+
+        # Build controller state (θ̃ = deviation around upright = θ - π)
+        theta_tilde = self.pendulum_theta - np.pi
+        # Wrap into (-π, π) for continuity
+        theta_tilde = ((theta_tilde + np.pi) % (2 * np.pi)) - np.pi  
+
+        ctrl_state = np.array([self.cart_x, self.cart_x_dot, theta_tilde, self.pendulum_theta_dot])
+
+        # LQR control law (replace with your K)
+        K = np.array([23, 25.413279, -128.687219, -40.005969])
+        self.applied_force = np.dot(K, ctrl_state)
+        self.applied_force=saturation(self.applied_force,10,-10)
+
+        # Current state vector
+        state = np.array([self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot])
+        print(f"θ={self.pendulum_theta:.2f}, θ_err={theta_tilde:.2f}, force={self.applied_force:.2f}")
+        print(f"self.cart_x={self.cart_x}, self.cart_x_dot={ self.cart_x_dot},self.pendulum_theta ={self.pendulum_theta}, self.pendulum_theta_dot = {self.pendulum_theta_dot}")
+
+        # Effective timestep
         dt_effective = self.dt * self.simulation_speed
-        
-        # Update velocities (Euler integration)
-        self.cart_x_dot += cart_x_ddot * dt_effective
-        self.pendulum_theta_dot += pendulum_theta_ddot * dt_effective
-        
-        # Update positions
-        self.cart_x += self.cart_x_dot * dt_effective
-        self.pendulum_theta += self.pendulum_theta_dot * dt_effective
-        #self.cartXplot.update(self.simulation_time,self.cart_x)
-        #print(f"sample time = {self.simulation_time} , cart posation = {self.cart_x}")
-        # Wrap angle to [-π, π]
-        self.pendulum_theta = ((self.pendulum_theta + np.pi) % (2 * np.pi)) - np.pi
-        
+
+        # RK4 integration step
+        new_state = self.rk4_step(state, self.applied_force, dt_effective)
+        self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot = new_state
+
+        # Wrap angle back to [0, 2π] for drawing
+        self.pendulum_theta = self.pendulum_theta % (2 * np.pi)
+
         # Update time
         self.simulation_time += dt_effective
+
     # def update_physics(self):
-    #     """Update physics simulation using RK4 integration (compact version)"""
+    #     """Update physics simulation"""
     #     if self.paused:
-    #         return
-        
+    #         return        
+    #     #theta_error= self.pendulum_theta - np.pi
+    #     theta_error = (self.pendulum_theta  ) % (2 * np.pi) - np.pi
+    #     stateArr= np.array( [self.cart_x, self.cart_x_dot,theta_error, self.pendulum_theta_dot] )
+    #     state= np.array( [self.cart_x, self.cart_x_dot,self.pendulum_theta, self.pendulum_theta_dot] )
+    #     print(f"θ={self.pendulum_theta:.2f}, θ_err={theta_error:.2f}, force={self.applied_force:.2f}")
+
+    #     #K=np.array([-0.2449,-2.7900,24.3099,5.7900])
+    #     #K=np.array([-1.1000,	-3.1549	,10.1586	,1.5086])
+    #     #K=np.array([-0.001,	-10.0001	, -5.7401	,-2.2601])
+    #     K=np.array([-0.000002, -1.500113, 14.849242, -10.394254])
+    #     #K=np.array([-0.0941 ,  -3.0592,   37.1496   ,10.3718])
+
+
+    #     # Get accelerations
+    #     try:
+    #         self.applied_force = np.dot(K,stateArr) 
+    #         accelerations = get_pendulum_accelerations(state, self.applied_force, self.physics_params)
+    #         cart_x_ddot, pendulum_theta_ddot = accelerations
+    #     except Exception as e:
+    #         print(f"Physics error: {e}")
+    #         cart_x_ddot, pendulum_theta_ddot = 0.0, 0.0
+
+    #     # Apply simulation speed
     #     dt_effective = self.dt * self.simulation_speed
     #     state = np.array([self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot])
-        
-    #     def derivative(s):
-    #         try:
-    #             # if self.simulation_time > 2 and self.simulation_time <2.5:
-    #             #     self.applied_force=
-    #             # else:
-    #             #     self.applied_force=0
-    #             cart_ddot, pendulum_ddot = get_pendulum_accelerations(s.tolist(), self.applied_force, self.physics_params)
-    #             return np.array([s[1], cart_ddot, s[3], pendulum_ddot])
-    #         except Exception as e:
-    #             print(f"Physics error: {e}")
-    #             return np.array([s[1], 0.0, s[3], 0.0])
-        
-    #     # RK4 integration
-    #     k1 = derivative(state)
-    #     k2 = derivative(state + 0.5 * dt_effective * k1)
-    #     k3 = derivative(state + 0.5 * dt_effective * k2)
-    #     k4 = derivative(state + dt_effective * k3)
-        
-    #     state += (dt_effective / 6.0) * (k1 + 2*k2 + 2*k3 + k4)
-        
-    #     # Update state variables
-    #     self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot = state
-        
-    #     # Wrap angle to [-π, π]
-    #     self.pendulum_theta = ((self.pendulum_theta + np.pi) % (2 * np.pi)) - np.pi
+
+    #     # RK4 step
+    #     new_state = self.rk4_step(state, self.applied_force, dt_effective)
+
+    #     # Unpack
+    #     self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot = new_state
+
+    #     # Wrap angle to [0, 2π]
+    #     self.pendulum_theta = self.pendulum_theta % (2 * np.pi)
+    #     # Wrap angle to [0, 2π]
+    #     #self.pendulum_theta = ((self.pendulum_theta ) % (2 * np.pi)) 
+    #     # Update time
     #     self.simulation_time += dt_effective
+        
     def handle_collisions(self):
         """Handle boundary collisions"""
         # Define track limits (in meters)
@@ -411,6 +378,9 @@ class InvertedPendulumSimulation:
             
             # Update physics
             self.update_physics()
+            #print(f"self.applied_force={self.applied_force}")
+            #print(f"self.cart_x={self.cart_x}, self.cart_x_dot={ self.cart_x_dot},self.pendulum_theta ={self.pendulum_theta}, self.pendulum_theta_dot = {self.pendulum_theta_dot}")
+            
             self.handle_collisions()
             
             # Draw everything

@@ -84,8 +84,8 @@ class PIDController:
         measurement = np.float32(measurement)
 
         # Error signal
-        #error = setpoint - measurement
-        error = calculate_error(setpoint,measurement)
+        error = setpoint - measurement
+        #error = calculate_error(setpoint,measurement)
         
         #print(f"ERORR={error} , measurement={measurement},setpoint={setpoint}")
 
