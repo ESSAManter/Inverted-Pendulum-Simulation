@@ -63,6 +63,23 @@ class InvertedPendulumSimulation:
         self.frame_count = 0
         self.simulation_time = 0.0
 
+        # PID controller for posation
+        self.kp  = 17
+        self.ki  =0.0
+        self.kd  =3.5
+        self.tua =0.02
+        self.T   = self.dt
+        self.PIDlimt= (-10,10)
+        self.PIDintlimt=(-5,5)
+        self.PIDpos=PIDController(self.kp,
+                             self.ki,
+                             self.kd,
+                             self.tua,
+                             self.T,
+                             self.PIDlimt,
+                             self.PIDintlimt) 
+        self.setpoint=-1.0
+
     
     def reset_simulation(self):
         """Reset simulation to initial state"""
@@ -117,12 +134,7 @@ class InvertedPendulumSimulation:
         if keys[pygame.K_d]:
             self.show_debug = not self.show_debug
         
-        # Apply forces
-        #self.applied_force = 0.0
-        if keys[pygame.K_LEFT]:
-            self.applied_force = -50.0
-        if keys[pygame.K_RIGHT]:
-            self.applied_force = 50.0
+       
     
     def adjust_damping(self):
         """Handle damping adjustment keys"""
@@ -140,6 +152,11 @@ class InvertedPendulumSimulation:
         if keys[pygame.K_o]:  # decrease pendulum damping
             self.physics_params['b_pend'] = max(0.0, self.physics_params['b_pend'] - 0.1)
 
+
+        if keys[pygame.K_RIGHT]:  # increase pendulum damping
+            self.setpoint = self.setpoint + 0.5
+        if keys[pygame.K_LEFT]:  # decrease pendulum damping
+            self.setpoint = self.setpoint - 0.5
     def update_physics(self):
         """Update physics simulation using RK4 integration and LQR control"""
         if self.paused:
@@ -153,14 +170,14 @@ class InvertedPendulumSimulation:
         ctrl_state = np.array([self.cart_x, self.cart_x_dot, theta_tilde, self.pendulum_theta_dot])
 
         # LQR control law (replace with your K)
-        K = np.array([23, 25.413279, -128.687219, -40.005969])
-        self.applied_force = np.dot(K, ctrl_state)
-        self.applied_force=saturation(self.applied_force,10,-10)
+        K = np.array([0, 25.413279, -128.687219, -40.005969])
+        self.applied_force = np.dot(K, ctrl_state) - self.PIDpos.update(self.setpoint,self.cart_x)
+        self.applied_force=saturation(self.applied_force,30,-30)
 
         # Current state vector
         state = np.array([self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot])
-        print(f"θ={self.pendulum_theta:.2f}, θ_err={theta_tilde:.2f}, force={self.applied_force:.2f}")
-        print(f"self.cart_x={self.cart_x}, self.cart_x_dot={ self.cart_x_dot},self.pendulum_theta ={self.pendulum_theta}, self.pendulum_theta_dot = {self.pendulum_theta_dot}")
+        #print(f"θ={self.pendulum_theta:.2f}, θ_err={theta_tilde:.2f}, force={self.applied_force:.2f}")
+        #print(f"self.cart_x={self.cart_x}, self.cart_x_dot={ self.cart_x_dot},self.pendulum_theta ={self.pendulum_theta}, self.pendulum_theta_dot = {self.pendulum_theta_dot}")
 
         # Effective timestep
         dt_effective = self.dt * self.simulation_speed
@@ -318,7 +335,7 @@ class InvertedPendulumSimulation:
             f"Cart V: {self.cart_x_dot:.2f}m/s",
             f"Angle: {self.pendulum_theta:.1f}°",
             f"Ang Vel: {self.pendulum_theta_dot:.2f}rad/s",
-            f"Force: {self.applied_force:.1f}N",
+            f"X setpoint: {self.setpoint:.1f}N",
             "",
             f"Cart Damping: {self.physics_params['b_cart']:.1f} (C/V)",
             f"Pend Damping: {self.physics_params['b_pend']:.2f} (P/O)",

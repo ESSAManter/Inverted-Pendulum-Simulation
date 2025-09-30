@@ -33,41 +33,49 @@ class PIDController:
             integrator_limits: Tuple (min, max) for integrator anti-wind-up
         """
         # Gains
-        self.Kp = np.float32(kp)
-        self.Ki = np.float32(ki)
-        self.Kd = np.float32(kd)
-        self.tau = np.float32(tau)
-        self.T = np.float32(T)
+        self.Kp = kp
+        self.Ki = ki
+        self.Kd = kd
+        self.tau = tau
+        self.T = T
 
-        if T <= 0:
-            raise ValueError("Sampling time T must be positive.")
-        if tau <= 0:
-            raise ValueError("Derivative filter time constant tau must be positive.")
-        if output_limits and output_limits[0] >= output_limits[1]:
-            raise ValueError("Output limits must satisfy min < max.")
-        if integrator_limits and integrator_limits[0] >= integrator_limits[1]:
-            raise ValueError("Integrator limits must satisfy min < max.")
+        # if T <= 0:
+        #     raise ValueError("Sampling time T must be positive.")
+        # if tau <= 0:
+        #     raise ValueError("Derivative filter time constant tau must be positive.")
+        # if output_limits and output_limits[0] >= output_limits[1]:
+        #     raise ValueError("Output limits must satisfy min < max.")
+        # if integrator_limits and integrator_limits[0] >= integrator_limits[1]:
+        #     raise ValueError("Integrator limits must satisfy min < max.")
 
 
         # Limits
-        self.limMax = np.float32(output_limits[1]) if output_limits else np.float32(np.inf)
-        self.limMin = np.float32(output_limits[0]) if output_limits else np.float32(-np.inf)
-        self.limMaxInt = np.float32(integrator_limits[1]) if integrator_limits else np.float32(np.inf)
-        self.limMinInt = np.float32(integrator_limits[0]) if integrator_limits else np.float32(-np.inf)
+        # self.limMax = np.float32(output_limits[1]) if output_limits else np.float32(np.inf)
+        # self.limMin = np.float32(output_limits[0]) if output_limits else np.float32(-np.inf)
+        # self.limMaxInt = np.float32(integrator_limits[1]) if integrator_limits else np.float32(np.inf)
+        # self.limMinInt = np.float32(integrator_limits[0]) if integrator_limits else np.float32(-np.inf)
 
         # Controller state (numpy arrays for performance)
-        self.integrator = np.float32(0.0)
-        self.prevError = np.float32(0.0)
-        self.differentiator = np.float32(0.0)
-        self.prevMeasurement = np.float32(0.0)
-        self._prev_measurement_2=np.float32(0.0)
+        self.integrator = 0.0
+        self.prevError = 0.0
+        self.differentiator = 0.0
+        self.prevMeasurement = 0.0
+        self._prev_measurement_2=0.0
+
+        self.limMaxInt = integrator_limits[1]
+        self.limMinInt = integrator_limits[0]
+
+        self.limMax = output_limits[1]
+        self.limMin = output_limits[0]
         
         self.out = np.float32(0.0)
         self.a1 = (2.0 * self.tau - self.T) / (2.0 * self.tau + self.T)
         self.b0 = (2.0 * self.Kd) / (2.0 * self.tau + self.T)
         self.b1 = -self.b0  # Important: negative sign for proper derivative
 
-        self.reset()
+        print(f"PID is construct with this values : kp={self.Kp},ki={self.Ki},kd={self.Kd}")
+
+        #self.reset()
     def update(self, setpoint: float, measurement: float) -> float:
         """
         Update PID controller using Tustin transform implementation.
@@ -80,14 +88,14 @@ class PIDController:
             Control output
         """
         # Convert inputs to numpy for performance
-        setpoint = np.float32(setpoint)
-        measurement = np.float32(measurement)
+        setpoint = setpoint
+        measurement = measurement
 
         # Error signal
         error = setpoint - measurement
         #error = calculate_error(setpoint,measurement)
         
-        #print(f"ERORR={error} , measurement={measurement},setpoint={setpoint}")
+        print(f"ERORR={error} , measurement={measurement},setpoint={setpoint}")
 
         # Proportional term
         proportional = self.Kp * error
@@ -110,7 +118,7 @@ class PIDController:
 
         # Apply output limits
         self.out = np.clip(self.out, self.limMin, self.limMax)
-        #print(f"controller output={self.out} , propotanol={proportional},integrator={self.integrator} , differentiator={self.differentiator}")
+        print(f"controller output={self.out} , propotanol={proportional},integrator={self.integrator} , differentiator={self.differentiator}")
 
         # Store error and measurement for next iteration
         self.prevError = error
