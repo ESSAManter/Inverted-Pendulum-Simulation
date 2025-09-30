@@ -80,6 +80,13 @@ class InvertedPendulumSimulation:
                              self.PIDintlimt) 
         self.setpoint=-1.0
 
+        #flages
+        '''
+        if false the LQR controller and PID controller will be shut down 
+        tagle it with the "T" key in keypord
+        '''
+        self.flagController=True 
+
     
     def reset_simulation(self):
         """Reset simulation to initial state"""
@@ -133,6 +140,9 @@ class InvertedPendulumSimulation:
         # Toggle debug info
         if keys[pygame.K_d]:
             self.show_debug = not self.show_debug
+
+        if keys[pygame.K_t]:
+            self.flagController = not self.flagController
         
        
     
@@ -171,8 +181,11 @@ class InvertedPendulumSimulation:
 
         # LQR control law (replace with your K)
         K = np.array([0, 25.413279, -128.687219, -40.005969])
-        self.applied_force = np.dot(K, ctrl_state) - self.PIDpos.update(self.setpoint,self.cart_x)
-        self.applied_force=saturation(self.applied_force,30,-30)
+        if self.flagController == True:
+            self.applied_force = np.dot(K, ctrl_state) - self.PIDpos.update(self.setpoint,self.cart_x)
+        else:
+            self.applied_force =0
+        self.applied_force=saturation(self.applied_force,10,-10)
 
         # Current state vector
         state = np.array([self.cart_x, self.cart_x_dot, self.pendulum_theta, self.pendulum_theta_dot])
@@ -339,6 +352,7 @@ class InvertedPendulumSimulation:
             "",
             f"Cart Damping: {self.physics_params['b_cart']:.1f} (C/V)",
             f"Pend Damping: {self.physics_params['b_pend']:.2f} (P/O)",
+            f"controller is :{self.flagController} (t)",
             "",
             "Controls:",
             "←→ : Apply force",
